@@ -1263,7 +1263,7 @@ with tab4:
         st.info("통계 데이터가 없습니다.")
 
 # ---------------------------------------------------------
-# [탭 5] 문자 통보 탭 (HTTP 400 방지 로직 완전 수정 완료)
+# [탭 5] 문자 통보 탭 (HTTP 400 방지 로직 적용 완료)
 # ---------------------------------------------------------
 with tab5:
     st.subheader("💬 실제 근무자 문자(SMS) 자동 통보 시스템")
@@ -1341,13 +1341,11 @@ with tab5:
                         # 최신 헤더 동적 생성 (매 요청시 타임스탬프/HMAC 갱신)
                         headers = get_solapi_auth_headers(api_key, api_secret)
                         
-                        # Solapi v4 단건 Payload 규격
+                        # Solapi v4 공식 단건 발송 Payload 규격 (루트 레벨에 지정)
                         payload = {
-                            "message": {
-                                "to": dest_phone,
-                                "from": sender_ph,
-                                "text": custom_sms_msg.strip()
-                            }
+                            "to": dest_phone,
+                            "from": sender_ph,
+                            "text": custom_sms_msg.strip()
                         }
                         try:
                             resp = requests.post(url, headers=headers, json=payload, timeout=10)
@@ -1398,11 +1396,9 @@ with tab5:
                             url = "https://api.solapi.com/messages/v4/send"
                             headers = get_solapi_auth_headers(api_key, api_secret)
                             payload = {
-                                "message": {
-                                    "to": dest_phone,
-                                    "from": sender_ph,
-                                    "text": direct_msg_input.strip()
-                                }
+                                "to": dest_phone,
+                                "from": sender_ph,
+                                "text": direct_msg_input.strip()
                             }
                             try:
                                 resp = requests.post(url, headers=headers, json=payload, timeout=10)

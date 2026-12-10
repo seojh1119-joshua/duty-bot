@@ -1211,6 +1211,3 @@ with tab4:
 with tab5:
     st.subheader("시트 데이터 원본")
     st.dataframe(df, use_container_width=True)
-
-코드 블록 우측 상단의 복사(Copy) 아이콘을 눌러 붙여넣으시면 위아래 설명 텍스트 없이 import os부터 시작하는 코드만 정확히 복사됩니다.
- 

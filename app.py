@@ -1,5 +1,3 @@
-이전 답변의 안내 문구까지 함께 복사하여 app.py에 붙여넣으셔서 발생한 SyntaxError입니다.
-아래 코드 블록 안의 순수 파이썬 코드만 복사해 app.py 전체에 덮어쓰시면 바로 정상 실행됩니다.
 import os
 import calendar
 import datetime

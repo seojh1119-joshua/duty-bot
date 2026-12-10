@@ -1,3 +1,9 @@
+Error 400 원인이 되던 문자(SMS) 전송 및 연동 코드를 모두 제거하고, 미사용 모듈 정리 및 문법·변수 참조 오류 검사를 마친 최종 app.py 코드입니다.
+주요 수정 및 점검 내역
+ * 문자 연동 및 발송 로직 제거: get_solapi_auth_headers 함수, 설정 다이얼로그의 SMS 연동 설정 탭, 메인 화면의 문자통보 탭 및 관련 세션 상태·로컬 설정 항목을 제거했습니다.
+ * 연락처 DB 및 미사용 임포트 정리: 문자 발송 전용으로 쓰이던 WORKERS_DB_FILE, load_workers_db, save_workers_db 및 미사용 모듈(hmac, hashlib, uuid, re, requests)을 정리했습니다.
+ * 탭 및 변수 참조 점검: 탭 구성을 5개(달력, 일자별 수정, 전체 수정, 통계, 원본)로 정비하고, st.session_state와 save_app_state 호출 간 변수 누락이나 구문 오류가 없는지 확인했습니다.
+최종 완성 코드 (app.py)
 import os
 import calendar
 import datetime
@@ -5,16 +11,9 @@ import gc
 import glob
 import io
 import json
-import hmac
-import hashlib
-import uuid
-import re
-import requests
 import pandas as pd
 import streamlit as st
-import streamlit.components.v1 as components
 import altair as alt
-from pathlib import Path
 
 # 일요일을 주의 시작(첫 번째 열)으로 설정하여 요일 밀림 현상 방지
 calendar.setfirstweekday(calendar.SUNDAY)
@@ -34,7 +33,6 @@ os.makedirs("data", exist_ok=True)
 
 PERSISTENCE_STATE_PATH = os.path.join("DATA", "edited_duty_schedule.json")
 CONFIG_PATH = os.path.join("DATA", "local_config.json")
-WORKERS_DB_FILE = Path("data/workers_db.json")
 DEFAULT_EXCEL_PATH = os.path.join("data", "숙직근무표.xlsx")
 
 # ---------------------------------------------------------
@@ -68,9 +66,6 @@ def load_local_config():
     default_config = {
         "auto_view_type": "🗓️ 가로형 Grid",
         "app_theme": "☀️ 화이트 테마",
-        "sms_api_key": "",
-        "sms_api_secret": "",
-        "sms_sender_phone": "",
         "batch_start_date": str(today),
         "batch_infinite": False,
         "batch_days_c": 30,
@@ -116,13 +111,14 @@ init_theme = THEME_MAP_REV.get(display_theme_param, local_cfg.get("app_theme", "
 
 # 세션 상태 기본값 설정
 for k, v in [
-    ("is_app_closed", False), ("show_settings_dialog", False), ("show_exit_dialog", False), ("show_today_dialog", False),
+    ("is_app_closed", False),
+    ("show_settings_dialog", False),
+    ("show_exit_dialog", False),
+    ("show_today_dialog", False),
     ("auto_view_type", init_view),
     ("app_theme", init_theme),
-    ("sms_api_key", local_cfg.get("sms_api_key", "")),
-    ("sms_api_secret", local_cfg.get("sms_api_secret", "")),
-    ("sms_sender_phone", local_cfg.get("sms_sender_phone", "")),
-    ("uploader_key", 0), ("upload_success_msg", "")
+    ("uploader_key", 0),
+    ("upload_success_msg", "")
 ]:
     if k not in st.session_state:
         st.session_state[k] = v
@@ -339,23 +335,6 @@ responsive_css = f"""
 st.markdown(responsive_css, unsafe_allow_html=True)
 
 # ---------------------------------------------------------
-# Solapi 인증 헤더 생성 유틸 함수 (HTTP 400 완전 방지)
-# ---------------------------------------------------------
-def get_solapi_auth_headers(api_key, api_secret):
-    clean_key = str(api_key).strip()
-    clean_secret = str(api_secret).strip()
-    # Solapi API v4 규격: ISO 8601 포맷 (UTC 기준)
-    date = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-    salt = uuid.uuid4().hex
-    data = date + salt
-    signature = hmac.new(clean_secret.encode('utf-8'), data.encode('utf-8'), hashlib.sha256).hexdigest()
-    auth = f"HMAC-SHA256 apiKey={clean_key}, date={date}, salt={salt}, signature={signature}"
-    return {
-        "Authorization": auth,
-        "Content-Type": "application/json; charset=utf-8"
-    }
-
-# ---------------------------------------------------------
 # 파일 유틸 및 스마트 로더 함수
 # ---------------------------------------------------------
 def get_initial_excel_file():
@@ -555,18 +534,6 @@ else:
         if not st.session_state.get("memos"):
             st.session_state.memos = memo_dict
 
-def load_workers_db():
-    if WORKERS_DB_FILE.exists():
-        try:
-            return json.loads(WORKERS_DB_FILE.read_text(encoding="utf-8"))
-        except:
-            return []
-    return []
-
-def save_workers_db(workers):
-    WORKERS_DB_FILE.parent.mkdir(parents=True, exist_ok=True)
-    WORKERS_DB_FILE.write_text(json.dumps(workers, ensure_ascii=False, indent=2))
-
 update_excel_download_bytes(st.session_state.df)
 
 # ---------------------------------------------------------
@@ -587,7 +554,7 @@ def confirm_exit_dialog():
 
 @st.dialog("⚙️ 화면 및 설정 관리")
 def settings_dialog():
-    tab_s1, tab_s2, tab_s3 = st.tabs(["화면 설정", "순환 등록", "SMS 연동 설정"])
+    tab_s1, tab_s2 = st.tabs(["화면 설정", "순환 등록"])
     
     with tab_s1:
         st.markdown('<div class="setting-box">', unsafe_allow_html=True)
@@ -617,7 +584,7 @@ def settings_dialog():
         cfg = load_local_config()
         try:
             default_start_date = datetime.datetime.strptime(cfg.get("batch_start_date", str(today)), "%Y-%m-%d").date()
-        except:
+        except Exception:
             default_start_date = today
 
         start_d = st.date_input("시작 날짜", value=default_start_date, key="batch_start_date_input")
@@ -670,24 +637,6 @@ def settings_dialog():
             save_app_state(df_cur, st.session_state.selected_sheet, st.session_state.memos)
             st.session_state.show_settings_dialog = False
             st.success("✅ 순환 패턴이 성공적으로 반영되고 엑셀 시트에 저장되었습니다!")
-            st.rerun()
-
-    with tab_s3:
-        st.markdown('<div class="setting-box">', unsafe_allow_html=True)
-        s_key = st.text_input("SMS API 키 (API Key)", value=st.session_state.sms_api_key, type="password", placeholder="Solapi/CoolSMS API Key")
-        s_sec = st.text_input("SMS API 시크릿 (API Secret)", value=st.session_state.sms_api_secret, type="password", placeholder="Solapi/CoolSMS API Secret")
-        s_phone = st.text_input("발신자 대표 번호", value=st.session_state.sms_sender_phone, placeholder="01000000000 (등록된 발신번호)")
-        st.markdown('</div>', unsafe_allow_html=True)
-
-        if st.button("SMS 설정 저장", use_container_width=True, type="primary"):
-            st.session_state.sms_api_key = s_key.strip()
-            st.session_state.sms_api_secret = s_sec.strip()
-            st.session_state.sms_sender_phone = s_phone.strip()
-            save_local_config("sms_api_key", s_key.strip())
-            save_local_config("sms_api_secret", s_sec.strip())
-            save_local_config("sms_sender_phone", s_phone.strip())
-            st.session_state.show_settings_dialog = False
-            st.success("✅ 문자(SMS) API 설정이 저장되었습니다.")
             st.rerun()
 
 # ---------------------------------------------------------
@@ -759,7 +708,7 @@ curr_v_code = VIEW_MAP_FWD.get(st.session_state.auto_view_type, "grid")
 curr_t_code = THEME_MAP_FWD.get(st.session_state.app_theme, "white")
 
 # 탭 구성
-tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(["📅 달력", "✏️ 일자별 수정", "📋 전체 수정", "📊 통계", "💬 문자통보", "🔍 원본"])
+tab1, tab2, tab3, tab4, tab5 = st.tabs(["📅 달력", "✏️ 일자별 수정", "📋 전체 수정", "📊 통계", "🔍 원본"])
 
 # ---------------------------------------------------------
 # [탭 1] 달력 뷰
@@ -970,7 +919,7 @@ with tab2:
                 if parsed_target in available_dates:
                     default_d = parsed_target
                 del st.session_state["selected_edit_date_str"]
-            except:
+            except Exception:
                 pass
 
         sel_edit_date = st.date_input("수정할 날짜 선택", value=default_d, key="tab2_date_picker")
@@ -1263,225 +1212,9 @@ with tab4:
         st.info("통계 데이터가 없습니다.")
 
 # ---------------------------------------------------------
-# [탭 5] 문자 통보 탭 (HTTP 400 방지 로직 적용 완료)
+# [탭 5] 원본 데이터 뷰
 # ---------------------------------------------------------
 with tab5:
-    st.subheader("💬 실제 근무자 문자(SMS) 자동 통보 시스템")
-    st.markdown("""
-    > 💡 **안내**: 등록된 연락처 DB를 기반으로 Solapi API를 통해 근무자에게 SMS를 발송합니다.
-    """)
-
-    workers_db = load_workers_db()
-
-    sub_k1, sub_k2 = st.tabs(["🚀 당일 근무자 문자(SMS) 발송", "📋 근무자 연락처 관리"])
-
-    with sub_k1:
-        st.markdown("#### 선택 일자 근무자 문자 통보 발송")
-        
-        target_send_date = st.date_input("알림 대상 일자 선택", value=today, key="sms_target_send_date")
-        target_str = target_send_date.strftime("%Y-%m-%d")
-
-        matched_row = df[df["날짜"].dt.date == target_send_date]
-        m_p1, m_p2 = "미지정", "미지정"
-        if not matched_row.empty:
-            r_info = matched_row.iloc[0]
-            m_p1 = r_info.get("실제근무1", "미지정")
-            m_p2 = r_info.get("실제근무2", "미지정")
-            st.info(f"📌 **{target_str}** 근무자 확인 -> 1근무: **{m_p1}** | 2근무: **{m_p2}**")
-        else:
-            st.warning(f"⚠️ {target_str}에 해당하는 근무 정보가 없습니다.")
-
-        default_sms_msg = f"[광주교도소 의료과] {target_str} 숙직 근무 안내\n- 1근무: {m_p1}\n- 2근무: {m_p2}\n지정된 시간에 근무에 임해주시기 바랍니다."
-        custom_sms_msg = st.text_area("발송할 문자 내용 작성", value=default_sms_msg)
-
-        phone_map = {w["name"].strip(): w for w in workers_db}
-        
-        w1_info = phone_map.get(m_p1)
-        w2_info = phone_map.get(m_p2)
-
-        if w1_info and w1_info.get("phone"):
-            st.success(f"1근무자 **{m_p1}** 연락처 등록됨 (발송 가능)")
-        else:
-            st.warning(f"1근무자 **{m_p1}**의 연락처가 등록되어 있지 않습니다.")
-
-        if w2_info and w2_info.get("phone"):
-            st.success(f"2근무자 **{m_p2}** 연락처 등록됨 (발송 가능)")
-        else:
-            st.warning(f"2근무자 **{m_p2}**의 연락처가 등록되어 있지 않습니다.")
-
-        if st.button("📤 실제 근무자들에게 문자(SMS) 일괄 통보 전송", type="primary", use_container_width=True):
-            api_key = st.session_state.get("sms_api_key", "").strip()
-            api_secret = st.session_state.get("sms_api_secret", "").strip()
-            # 발신자 번호 하이픈/공백 완전 제거 (Solapi 400 방지)
-            sender_ph = re.sub(r'[^0-9]', '', str(st.session_state.get("sms_sender_phone", "")))
-
-            if not api_key or not api_secret or not sender_ph:
-                st.warning("⚠️ [설정 관리] ➔ [SMS 연동 설정] 탭에서 SMS API 키, 시크릿, 발신자 번호를 모두 입력해주세요.")
-            elif not custom_sms_msg.strip():
-                st.warning("⚠️ 발송할 문자 내용을 입력해주세요.")
-            else:
-                success_count = 0
-                targets_to_send = [w1_info, w2_info]
-                url = "https://api.solapi.com/messages/v4/send"
-                
-                for t_info in targets_to_send:
-                    if t_info and t_info.get("phone") and t_info.get("consent_agreed", True):
-                        opt = t_info.get("sms_option", "매일 근무 상관없이 받기")
-                        if opt == "받지 않기":
-                            continue
-                        if opt == "내 근무에만 받기" and t_info["name"] not in [m_p1, m_p2]:
-                            continue
-                            
-                        # 수신자 전화번호 하이픈/공백 완전 제거
-                        dest_phone = re.sub(r'[^0-9]', '', str(t_info["phone"]))
-                        if not dest_phone:
-                            st.warning(f"⚠️ [{t_info.get('name')}] 님의 휴대전화번호 형식이 바르지 않습니다.")
-                            continue
-
-                        # 최신 헤더 동적 생성 (매 요청시 타임스탬프/HMAC 갱신)
-                        headers = get_solapi_auth_headers(api_key, api_secret)
-                        
-                        # Solapi v4 공식 단건 발송 Payload 규격 (루트 레벨에 지정)
-                        payload = {
-                            "to": dest_phone,
-                            "from": sender_ph,
-                            "text": custom_sms_msg.strip()
-                        }
-                        try:
-                            resp = requests.post(url, headers=headers, json=payload, timeout=10)
-                            try:
-                                res_data = resp.json()
-                            except Exception:
-                                res_data = resp.text
-                            if resp.status_code in [200, 201]:
-                                success_count += 1
-                                st.success(f"✅ [{t_info['name']}] 님에게 전송 성공!")
-                            else:
-                                st.error(f"❌ [{t_info['name']}] 전송 실패 (코드 {resp.status_code}): {res_data}")
-                        except Exception as ex:
-                            st.error(f"전송 중 네트워크 오류 발생 ({t_info['name']}): {ex}")
-
-                if success_count > 0:
-                    st.success(f"🎉 총 {success_count}명의 근무자에게 문자(SMS) 통보가 성공적으로 발송되었습니다!")
-                else:
-                    st.info("ℹ️ 발송 대상이 없거나 유효 연락처가 등록되지 않았습니다.")
-
-        st.divider()
-        st.markdown("#### ⚡ 직접 즉시 개별 발송")
-        consent_workers = [w["name"] for w in workers_db if w.get("consent_agreed", True)]
-        
-        with st.form("direct_instant_sms_form"):
-            selected_direct_worker = st.selectbox("수신 동의한 근무자 선택", consent_workers if consent_workers else ["등록된 동의 근무자 없음"])
-            direct_msg_input = st.text_area("즉시 발송할 메시지 내용 (수정 가능)", value=default_sms_msg)
-            
-            submitted_direct = st.form_submit_button("🚀 즉시 발송 전송하기", type="primary", use_container_width=True)
-            if submitted_direct:
-                if not consent_workers or selected_direct_worker == "등록된 동의 근무자 없음":
-                    st.warning("⚠️ 수신 동의된 근무자가 존재하지 않습니다.")
-                elif not direct_msg_input.strip():
-                    st.warning("⚠️ 발송할 메시지 내용을 입력해주세요.")
-                else:
-                    target_w_obj = next((w for w in workers_db if w["name"] == selected_direct_worker), None)
-                    api_key = st.session_state.get("sms_api_key", "").strip()
-                    api_secret = st.session_state.get("sms_api_secret", "").strip()
-                    sender_ph = re.sub(r'[^0-9]', '', str(st.session_state.get("sms_sender_phone", "")))
-
-                    if not api_key or not api_secret or not sender_ph:
-                        st.warning("⚠️ [설정 관리] ➔ [SMS 연동 설정]에서 API 키와 발신번호를 설정해주세요.")
-                    elif target_w_obj and target_w_obj.get("phone"):
-                        dest_phone = re.sub(r'[^0-9]', '', str(target_w_obj["phone"]))
-                        if not dest_phone:
-                            st.warning("⚠️ 선택한 근무자의 유효한 전화번호 형식을 찾을 수 없습니다.")
-                        else:
-                            url = "https://api.solapi.com/messages/v4/send"
-                            headers = get_solapi_auth_headers(api_key, api_secret)
-                            payload = {
-                                "to": dest_phone,
-                                "from": sender_ph,
-                                "text": direct_msg_input.strip()
-                            }
-                            try:
-                                resp = requests.post(url, headers=headers, json=payload, timeout=10)
-                                try:
-                                    res_data = resp.json()
-                                except Exception:
-                                    res_data = resp.text
-                                if resp.status_code in [200, 201]:
-                                    st.success(f"✅ [{selected_direct_worker}] 님에게 즉시 메시지 전송이 완료되었습니다! (전화번호: {dest_phone})")
-                                else:
-                                    st.error(f"❌ 전송 실패 (코드 {resp.status_code}): {res_data}")
-                            except Exception as ex:
-                                st.error(f"전송 실패: {ex}")
-                    else:
-                        st.warning("⚠️ 선택한 근무자의 유효한 전화번호를 찾을 수 없습니다.")
-
-    with sub_k2:
-        st.markdown("#### 근무자 연락처 및 수신 동의 등록부")
-        
-        with st.form("single_worker_add_form", clear_on_submit=True):
-            new_name = st.text_input("성명")
-            new_phone = st.text_input("휴대전화번호 (- 제외 또는 포함)")
-            new_consent = st.checkbox("문자 수신 동의 여부", value=True)
-            
-            sms_option = st.selectbox(
-                "문자 발송 옵션 설정", 
-                ["매일 근무 상관없이 받기", "내 근무에만 받기", "받지 않기"],
-                index=0
-            )
-
-            submitted_single = st.form_submit_button("💾 근무자 정보 등록", type="primary", use_container_width=True)
-            if submitted_single:
-                if not new_name.strip() or not new_phone.strip():
-                    st.warning("⚠️ 성명과 휴대전화번호를 모두 입력해주세요.")
-                else:
-                    workers_db.append({
-                        "name": new_name.strip(),
-                        "phone": new_phone.strip(),
-                        "consent_agreed": new_consent,
-                        "sms_option": sms_option
-                    })
-                    save_workers_db(workers_db)
-                    st.success(f"✅ [{new_name.strip()}] 님의 연락처가 등록되었습니다.")
-                    st.rerun()
-
-        st.divider()
-        st.markdown("#### 📄 등록된 근무자 연락처 리스트")
-        if workers_db:
-            def mask_phone(phone_str):
-                p_clean = re.sub(r'[^0-9]', '', str(phone_str))
-                if len(p_clean) >= 10:
-                    return f"{p_clean[:3]}-****-{p_clean[7:]}"
-                return "***-****-***"
-
-            worker_display_data = []
-            for w in workers_db:
-                masked_num = mask_phone(w.get('phone', ''))
-                consent_txt = "동의" if w.get('consent_agreed', True) else "거부"
-                opt_txt = w.get('sms_option', '매일 근무 상관없이 받기')
-                worker_display_data.append({
-                    "성명": w.get('name'),
-                    "전화번호": masked_num,
-                    "수신동의": consent_txt,
-                    "발송옵션": opt_txt
-                })
-            
-            df_workers_view = pd.DataFrame(worker_display_data)
-            st.dataframe(df_workers_view, use_container_width=True, hide_index=True)
-
-            st.markdown("<div style='margin-top: 10px;'></div>", unsafe_allow_html=True)
-            with st.form("delete_worker_form"):
-                del_target = st.selectbox("삭제할 근무자 선택", [w['name'] for w in workers_db])
-                if st.form_submit_button("선택한 근무자 삭제", use_container_width=True):
-                    updated_db = [w for w in workers_db if w['name'] != del_target]
-                    save_workers_db(updated_db)
-                    st.success(f"✅ [{del_target}] 님의 정보가 삭제되었습니다.")
-                    st.rerun()
-        else:
-            st.info("등록된 근무자 연락처가 없습니다.")
-
-# ---------------------------------------------------------
-# [탭 6] 원본 데이터 뷰
-# ---------------------------------------------------------
-with tab6:
     st.subheader("시트 데이터 원본")
     st.dataframe(df, use_container_width=True)
+

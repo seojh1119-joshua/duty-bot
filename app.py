@@ -1,9 +1,5 @@
-Error 400 원인이 되던 문자(SMS) 전송 및 연동 코드를 모두 제거하고, 미사용 모듈 정리 및 문법·변수 참조 오류 검사를 마친 최종 app.py 코드입니다.
-주요 수정 및 점검 내역
- * 문자 연동 및 발송 로직 제거: get_solapi_auth_headers 함수, 설정 다이얼로그의 SMS 연동 설정 탭, 메인 화면의 문자통보 탭 및 관련 세션 상태·로컬 설정 항목을 제거했습니다.
- * 연락처 DB 및 미사용 임포트 정리: 문자 발송 전용으로 쓰이던 WORKERS_DB_FILE, load_workers_db, save_workers_db 및 미사용 모듈(hmac, hashlib, uuid, re, requests)을 정리했습니다.
- * 탭 및 변수 참조 점검: 탭 구성을 5개(달력, 일자별 수정, 전체 수정, 통계, 원본)로 정비하고, st.session_state와 save_app_state 호출 간 변수 누락이나 구문 오류가 없는지 확인했습니다.
-최종 완성 코드 (app.py)
+이전 답변의 안내 문구까지 함께 복사하여 app.py에 붙여넣으셔서 발생한 SyntaxError입니다.
+아래 코드 블록 안의 순수 파이썬 코드만 복사해 app.py 전체에 덮어쓰시면 바로 정상 실행됩니다.
 import os
 import calendar
 import datetime
@@ -1218,3 +1214,5 @@ with tab5:
     st.subheader("시트 데이터 원본")
     st.dataframe(df, use_container_width=True)
 
+코드 블록 우측 상단의 복사(Copy) 아이콘을 눌러 붙여넣으시면 위아래 설명 텍스트 없이 import os부터 시작하는 코드만 정확히 복사됩니다.
+ 
